@@ -1,0 +1,154 @@
+-- 1. Memuat Library WindUI
+local WindUI = loadstring(game:HttpGet("https://githubusercontent.com"))()
+local Window = WindUI:CreateWindow({
+    Title = "Ambaken",
+    Icon = "rbxassetid://87836294151201",
+    Author = "by Colz",
+    Folder = "ForsakenAdvancedConfig"
+})
+
+-- 2. Mengambil Service Utama Roblox
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+-- 3. Variabel Konfigurasi Global
+local AutoParryEnabled = false
+local AutoGenEnabled = false
+local ParryDistance = 18
+local ParryKey = Enum.KeyCode.F
+local IsParrying = false
+
+-- 4. LOGIKA 1: Auto Parry / Block Assistant (Fitur Sebelumnya)
+RunService.Heartbeat:Connect(function()
+    if not AutoParryEnabled or IsParrying then return end
+    
+    local character = LocalPlayer.Character
+    local myRoot = character and character:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local enemyRoot = player.Character:FindFirstChild("HumanoidRootPart")
+            local enemyHumanoid = player.Character:FindFirstChildOfClass("Humanoid")
+            
+            if enemyRoot and enemyHumanoid and enemyHumanoid.Health > 0 then
+                local distance = (myRoot.Position - enemyRoot.Position).Magnitude
+                if distance <= ParryDistance then
+                    local animator = enemyHumanoid:FindFirstChildOfClass("Animator")
+                    if animator then
+                        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                            local animName = string.lower(track.Animation.Name or "")
+                            if string.find(animName, "slash") or string.find(animName, "attack") or string.find(animName, "swing") or string.find(animName, "hit") then
+                                IsParrying = true
+                                VirtualInputManager:SendKeyEvent(true, ParryKey, false, game)
+                                task.wait(0.05)
+                                VirtualInputManager:SendKeyEvent(false, ParryKey, false, game)
+                                task.wait(0.8) 
+                                IsParrying = false
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- 5. LOGIKA 2: Auto Fix Generator (Forsaken Logic)
+-- Fungsi pencarian objek generator di dalam workspace map Forsaken
+local function getClosestGenerator()
+    local closestGen = nil
+    local shortestDistance = math.huge
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+
+    -- Menelusuri workspace untuk mencari objek dengan nama Generator
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj.Name == "Generator" or obj: some_custom_check_for_forsaken_models then 
+            -- Memastikan generator memiliki bagian fisik untuk didekati dan belum selesai diperbaiki
+            local genPart = obj:FindFirstChild("MainPart") or obj:FindFirstChildOfClass("MeshPart") or obj:FindFirstChild("Hitbox")
+            local isCompleted = obj:GetAttribute("Completed") or obj:GetAttribute("Fixed") -- Penanda status dari server game
+            
+            if genPart and not isCompleted then
+                local distance = (myRoot.Position - genPart.Position).Magnitude
+                if distance < shortestDistance then
+                    shortestDistance = distance
+                    closestGen = obj
+                end
+            end
+        end
+    end
+    return closestGen
+end
+
+-- Thread looping utama khusus pengerjaan Auto Generator
+task.spawn(function()
+    while task.wait(0.5) do
+        if AutoGenEnabled then
+            local targetGen = getClosestGenerator()
+            local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            
+            if targetGen and myRoot then
+                local interactPart = targetGen:FindFirstChild("MainPart") or targetGen:FindFirstChildOfClass("MeshPart")
+                if interactPart then
+                    -- Langkah A: Mendekati Generator secara otomatis (Metode smooth lerp / walk)
+                    while AutoGenEnabled and (myRoot.Position - interactPart.Position).Magnitude > 5 do
+                        myRoot.CFrame = CFrame.new(interactPart.Position + Vector3.new(0, 2, 3)) -- Mengunci posisi di depan generator
+                        task.wait()
+                    end
+                    
+                    -- Langkah B: Memicu Interaksi ProximityPrompt (Memulai Perbaikan)
+                    local prompt = targetGen:FindFirstChildOfClass("ProximityPrompt") or targetGen:GetDescendants() -- mencari prompt
+                    if prompt and prompt:IsA("ProximityPrompt") then
+                        fireproximityprompt(prompt) -- Mengaktifkan fungsi interaksi executor secara instan
+                        task.wait(0.2)
+                    end
+                    
+                    -- Langkah C: Memotong Teka-teki Minigame / Bypass Penyelesaian Generator
+                    -- Memanfaatkan pemanggilan RemoteEvent internal Forsaken yang mengirim status sukses pengerjaan ke server
+                    local gameRemotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes") or game:GetService("ReplicatedStorage")
+                    local fixRemote = gameRemotes:FindFirstChild("FixGenerator") or gameRemotes:FindFirstChild("GeneratorRemote")
+                    
+                    if fixRemote and fixRemote:IsA("RemoteEvent") then
+                        -- Mengirim sinyal sukses instan ke server game untuk menyelesaikan kabel
+                        fixRemote:FireServer(targetGen, true) 
+                        task.wait(1) -- Jeda jeda aman per generator agar tidak dicurigai sistem anti-cheat
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- 6. Membuat Antarmuka Menu WindUI
+local TabCombat = Window:CreateTab({ Title = "Combat Legit", Icon = "rbxassetid://10844289354" })
+local TabObjectives = Window:CreateTab({ Title = "Objectives", Icon = "rbxassetid://10844296412" })
+
+-- Section Tab Combat (Auto Parry)
+local SectionParry = TabCombat:CreateSection({ Title = "Parry / Block Assistant" })
+SectionParry:CreateToggle({
+    Title = "Enable Auto Parry",
+    Desc = "Auto block when Killer attacks",
+    Value = false,
+    Callback = function(state) AutoParryEnabled = state end
+})
+
+-- Section Tab Objectives (Auto Generator)
+local SectionGen = TabObjectives:CreateSection({ Title = "Generator Automated" })
+SectionGen:CreateToggle({
+    Title = "Auto Fix Generator",
+    Desc = "Teleports & automatically solves nearby generators",
+    Value = false,
+    Callback = function(state)
+        AutoGenEnabled = state
+        WindUI:Notify({
+            Title = "Auto Gen System",
+            Content = state and "Automated repair module ACTIVE" or "Module INACTIVE",
+            Duration = 3
+        })
+    end
+})
